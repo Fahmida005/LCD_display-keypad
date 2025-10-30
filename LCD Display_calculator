@@ -1,0 +1,198 @@
+#include <LiquidCrystal_I2C.h>
+#include <Wire.h>
+#include <Keypad.h>
+#include <math.h>
+
+LiquidCrystal_I2C lcd(0x27, 16, 2);
+
+// Keypad setup
+const byte ROWS = 4;
+const byte COLS = 4;
+char keys[ROWS][COLS] = {
+  {'1','2','3','A'},
+  {'4','5','6','B'},
+  {'7','8','9','C'},
+  {'*','0','#','D'}
+};
+
+byte rowPins[ROWS] = {5, 4, 3, 2};
+byte colPins[COLS] = {A3, A2, A1, A0};
+Keypad keypad = Keypad(makeKeymap(keys), rowPins, colPins, ROWS, COLS);
+
+String input = "";
+String lastAnswer = "";
+
+unsigned long lastPressA = 0, lastPressB = 0, lastPressC = 0;
+int indexA = 0, indexB = 0, indexC = 0;
+int lastPosA = -1, lastPosB = -1, lastPosC = -1;
+
+char opsA[] = {'+', '-', '*', '/'};
+String opsB[] = {"√", "^2"};
+char opsC[] = {'(', ')'};
+
+bool showingAnswer = false;
+
+void setup() {
+  lcd.init();
+  lcd.backlight();
+  lcd.setCursor(0, 0);
+  lcd.print("Calculator Ready");
+  delay(3500);
+  lcd.clear();
+}
+
+void loop() {
+  char key = keypad.getKey();
+
+  if (key) {
+    lcd.clear();
+
+    if (showingAnswer && key == '*') {
+      input = "";
+      lastAnswer = "";
+      showingAnswer = false;
+      lcd.print("Cleared");
+      resetIndexes();
+      delay(500);
+      lcd.clear();
+      return;
+    }
+
+    if (showingAnswer && key != '*') {
+      input = "";
+      showingAnswer = false;
+      resetIndexes();
+    }
+
+    if (key >= '0' && key <= '9') {
+      input += key;
+      resetIndexes();
+    }
+    else if (key == '.') {
+      input += '.';
+      resetIndexes();
+    }
+    else if (key == 'A') {
+      if (millis() - lastPressA < 1000 && lastPosA != -1) {
+        indexA = (indexA + 1) % 4;
+        input.setCharAt(lastPosA, opsA[indexA]);
+      } else {
+        indexA = 0;
+        input += opsA[indexA];
+        lastPosA = input.length() - 1;
+      }
+      lastPressA = millis();
+    }
+    else if (key == 'B') {
+      if (millis() - lastPressB < 1000 && lastPosB != -1) {
+        indexB = (indexB + 1) % 2;
+        input.remove(lastPosB);
+        input += opsB[indexB];
+        lastPosB = input.length() - opsB[indexB].length();
+      } else {
+        indexB = 0;
+        input += opsB[indexB];
+        lastPosB = input.length() - opsB[indexB].length();
+      }
+      lastPressB = millis();
+    }
+    else if (key == 'C') {
+      if (millis() - lastPressC < 1000 && lastPosC != -1) {
+        indexC = (indexC + 1) % 2;
+        input.setCharAt(lastPosC, opsC[indexC]);
+      } else {
+        indexC = 0;
+        input += opsC[indexC];
+        lastPosC = input.length() - 1;
+      }
+      lastPressC = millis();
+    }
+    else if (key == 'D') {
+      float result = evaluateExpression(input);
+      lcd.setCursor(0, 0);
+      lcd.print("Ans: ");
+      lcd.setCursor(0, 1);
+      lcd.print(result);
+      lastAnswer = String(result);
+      showingAnswer = true;
+      return;
+    }
+    else if (key == '*') {
+      if (input.length() > 0) {
+        input.remove(input.length() - 1);
+      }
+      resetIndexes();
+    }
+    else if (key == '#') {
+      input = "";
+      lcd.print("Cleared");
+      resetIndexes();
+      delay(500);
+      lcd.clear();
+      return;
+    }
+
+    lcd.setCursor(0, 0);
+    lcd.print("Expr:");
+    lcd.setCursor(0, 1);
+    lcd.print(input);
+  }
+}
+
+void resetIndexes() {
+  lastPosA = -1;
+  lastPosB = -1;
+  lastPosC = -1;
+}
+
+// Basic expression evaluator using Arduino's limited parsing
+float evaluateExpression(String expr) {
+  expr.replace("√", "s");
+  expr.replace("^2", "^");
+
+  float result = 0;
+  String token = "";
+  char lastOp = '+';
+  bool isSqrt = false;
+
+  for (int i = 0; i < expr.length(); i++) {
+    char c = expr[i];
+
+    if ((c >= '0' && c <= '9') || c == '.') {
+      token += c;
+    }
+    else if (c == 's') {
+      isSqrt = true;
+    }
+    else if (c == '^') {
+      float num = token.toFloat();
+      token = String(num * num);
+    }
+    else if (c == '+' || c == '-' || c == '*' || c == '/') {
+      float num = token.toFloat();
+      if (isSqrt) num = sqrt(num);
+      result = applyOp(result, num, lastOp);
+      lastOp = c;
+      token = "";
+      isSqrt = false;
+    }
+  }
+
+  if (token.length() > 0) {
+    float num = token.toFloat();
+    if (isSqrt) num = sqrt(num);
+    result = applyOp(result, num, lastOp);
+  }
+
+  return result;
+}
+
+float applyOp(float a, float b, char op) {
+  switch (op) {
+    case '+': return a + b;
+    case '-': return a - b;
+    case '*': return a * b;
+    case '/': return b != 0 ? a / b : 0;
+  }
+  return b;
+}
